@@ -2,17 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { AIProviderConfig, QuizBlueprint } from "@/types/quiz";
 import { buildArchitectSystemPrompt } from "@/lib/aiPrompts";
 import { synthesizeArchitectReplyLocal } from "@/lib/localSynthesisEngine";
-import { callProviderLLM, detectServerEnvProvider } from "@/lib/serverLlm";
+import { callProviderLLM, resolveEffectiveProvider } from "@/lib/serverLlm";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function extractBlueprintBlock(text: string): {
   cleanReply: string;
   blueprint?: QuizBlueprint;
 } {
-  const match = text.match(/<quiz_blueprint>([\s\S]*?)<\/quiz_blueprint>/i);
+  const withoutThink = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const match = withoutThink.match(/<quiz_blueprint>([\s\S]*?)<\/quiz_blueprint>/i);
   if (!match) {
-    return { cleanReply: text.trim() };
+    return { cleanReply: withoutThink };
   }
-  const cleanReply = text.replace(/<quiz_blueprint>[\s\S]*?<\/quiz_blueprint>/i, "").trim();
+  const cleanReply = withoutThink
+    .replace(/<quiz_blueprint>[\s\S]*?<\/quiz_blueprint>/i, "")
+    .trim();
   try {
     const rawJson = match[1]
       .replace(/```(?:json)?/gi, "")
@@ -27,7 +33,10 @@ function extractBlueprintBlock(text: string): {
         ? String(parsed.customInstructions)
         : undefined,
       language: String(parsed.language || "English"),
-      questionCount: Math.max(1, Math.min(500, Number(parsed.questionCount) || 15)),
+      questionCount: Math.max(
+        1,
+        Math.min(500, Number(parsed.questionCount) || 15)
+      ),
       endlessMode: Boolean(parsed.endlessMode),
       questionTypes:
         Array.isArray(parsed.questionTypes) && parsed.questionTypes.length > 0
@@ -54,17 +63,7 @@ export async function POST(req: NextRequest) {
       [...history].reverse().find((m) => m.role === "user")?.content ||
       "Create a 15-question general knowledge quiz";
 
-    let activeProvider: AIProviderConfig | null = null;
-    if (
-      clientProvider &&
-      clientProvider.provider !== "auto" &&
-      clientProvider.provider !== "local" &&
-      (clientProvider.apiKey || clientProvider.provider === "custom")
-    ) {
-      activeProvider = clientProvider;
-    } else if (clientProvider?.provider !== "local") {
-      activeProvider = detectServerEnvProvider();
-    }
+    const activeProvider = resolveEffectiveProvider(clientProvider);
 
     if (activeProvider) {
       try {
@@ -81,7 +80,8 @@ export async function POST(req: NextRequest) {
         const { cleanReply, blueprint } = extractBlueprintBlock(text);
         return NextResponse.json({
           reply: cleanReply || "Here is your custom quiz blueprint!",
-          blueprint: blueprint || synthesizeArchitectReplyLocal(latestUserMsg).blueprint,
+          blueprint:
+            blueprint || synthesizeArchitectReplyLocal(latestUserMsg).blueprint,
           engineUsed: engineLabel,
         });
       } catch {

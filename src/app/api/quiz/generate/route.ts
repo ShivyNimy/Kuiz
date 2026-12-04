@@ -5,7 +5,10 @@ import {
   extractAndNormalizeQuizJSON,
 } from "@/lib/aiPrompts";
 import { generateLocalQuizBatch } from "@/lib/localSynthesisEngine";
-import { callProviderLLM, detectServerEnvProvider } from "@/lib/serverLlm";
+import { callProviderLLM, resolveEffectiveProvider } from "@/lib/serverLlm";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,18 +28,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Determine active provider
-    let activeProvider: AIProviderConfig | null = null;
-    if (
-      clientProvider &&
-      clientProvider.provider !== "auto" &&
-      clientProvider.provider !== "local" &&
-      (clientProvider.apiKey || clientProvider.provider === "custom")
-    ) {
-      activeProvider = clientProvider;
-    } else if (clientProvider?.provider !== "local") {
-      activeProvider = detectServerEnvProvider();
-    }
+    const activeProvider = resolveEffectiveProvider(clientProvider);
 
     if (activeProvider) {
       try {
@@ -63,31 +55,35 @@ export async function POST(req: NextRequest) {
 
         if (parsed && parsed.questions.length > 0) {
           return NextResponse.json({
-            title: parsed.title || blueprint.title || `${blueprint.topic} Quiz`,
+            title:
+              parsed.title || blueprint.title || `${blueprint.topic} Quiz`,
             questions: parsed.questions,
             engineUsed: engineLabel,
           });
         }
       } catch (llmError) {
-        // If user explicitly provided a key and it threw an auth/quota error, return helpful warning + fallback option
-        if (
-          clientProvider &&
-          clientProvider.provider !== "auto" &&
-          clientProvider.provider !== "local"
-        ) {
-          const message =
-            llmError instanceof Error ? llmError.message : "AI Provider request failed";
-          return NextResponse.json({ error: message }, { status: 502 });
+        const message =
+          llmError instanceof Error
+            ? llmError.message
+            : "AI Provider request failed";
+
+        // Surface invalid API key errors clearly so user can fix typos immediately
+        if (message.includes("401") || message.includes("Invalid OpenRouter")) {
+          return NextResponse.json({ error: message }, { status: 401 });
         }
       }
     }
 
-    // Seamless Built-in Synthesis Engine
-    const localResult = generateLocalQuizBatch(blueprint, batchSize, startIndex);
+    // Seamless Precision Symbolic / Built-in Synthesis Fallback
+    const localResult = generateLocalQuizBatch(
+      blueprint,
+      batchSize,
+      startIndex
+    );
     return NextResponse.json({
       title: localResult.title,
       questions: localResult.questions,
-      engineUsed: "Kuiz Built-in Synthesis Engine",
+      engineUsed: "Kuiz Symbolic Precision Engine",
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unexpected server error";

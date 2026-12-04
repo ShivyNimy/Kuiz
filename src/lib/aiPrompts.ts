@@ -146,7 +146,11 @@ export function extractAndNormalizeQuizJSON(
 ): { title?: string; questions: QuizQuestion[] } | null {
   if (!rawText || typeof rawText !== "string") return null;
 
-  let cleaned = rawText.trim();
+  // Strip reasoning <think>...</think> tags emitted by DeepSeek-R1 / QwQ / OpenRouter reasoning models
+  let cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+
   // Strip markdown code fences if present
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch) {

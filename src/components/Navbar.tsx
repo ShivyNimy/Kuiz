@@ -42,10 +42,11 @@ export default function Navbar({
 }: NavbarProps) {
   const engineBadge = (() => {
     if (aiConfig.provider === "local") return "Offline Synthesis";
+    if (aiConfig.provider === "openrouter") return "OpenRouter AI";
     if (aiConfig.provider !== "auto" && aiConfig.apiKey) {
       return aiConfig.provider.toUpperCase();
     }
-    if (hasServerProvider) return "Cloud AI Active";
+    if (hasServerProvider) return "OpenRouter Active";
     return "Instant AI";
   })();
 

@@ -150,6 +150,20 @@ async function tryBrowserKeylessLLM(
   }
 }
 
+let cachedServerProviderCheck: Promise<boolean> | null = null;
+
+async function confirmHasServerProvider(hint: boolean): Promise<boolean> {
+  if (hint) return true;
+  if (typeof window === "undefined") return false;
+  if (!cachedServerProviderCheck) {
+    cachedServerProviderCheck = fetch("/api/health", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => Boolean(d?.hasServerProvider))
+      .catch(() => false);
+  }
+  return cachedServerProviderCheck;
+}
+
 export async function requestQuizBatch(params: {
   blueprint: QuizBlueprint;
   batchSize: number;
@@ -167,6 +181,8 @@ export async function requestQuizBatch(params: {
     hasServerProvider,
   } = params;
 
+  const verifiedServerKey = await confirmHasServerProvider(hasServerProvider);
+
   const combinedQuery = `${blueprint.topic} ${blueprint.customInstructions || ""}`;
   const isEnglish =
     !blueprint.language || blueprint.language.toLowerCase() === "english";
@@ -177,8 +193,9 @@ export async function requestQuizBatch(params: {
     isBiologyQuery(combinedQuery) ||
     isCodingQuery(combinedQuery);
 
-  // When Auto mode is active and no server API key is configured:
-  if (providerConfig.provider === "auto" && !hasServerProvider) {
+  // Only use browser zero-key fallback if NO server key (e.g. OPENROUTER_API_KEY) is set on Vercel
+  // AND user hasn't explicitly selected OpenRouter/Gemini/Groq/OpenAI
+  if (providerConfig.provider === "auto" && !verifiedServerKey) {
     // For pure English Math queries without an API key, our Symbolic Math Engine guarantees
     // 100% verified arithmetic/algebra/calculus with zero LLM calculation hallucinations,
     // while still trying Cloud AI first if non-English or custom non-symbolic topics!
@@ -272,8 +289,9 @@ export async function requestArchitectChat(params: {
   hasServerProvider: boolean;
 }): Promise<{ reply: string; blueprint?: QuizBlueprint; engineUsed: string }> {
   const { messages, providerConfig, hasServerProvider } = params;
+  const verifiedServerKey = await confirmHasServerProvider(hasServerProvider);
 
-  if (providerConfig.provider === "auto" && !hasServerProvider) {
+  if (providerConfig.provider === "auto" && !verifiedServerKey) {
     const raw = await tryBrowserKeylessLLM(
       [
         { role: "system", content: buildArchitectSystemPrompt() },
@@ -346,8 +364,9 @@ export async function requestQuestionTutor(params: {
   hasServerProvider: boolean;
 }): Promise<string> {
   const { question, userQuestion, providerConfig, hasServerProvider } = params;
+  const verifiedServerKey = await confirmHasServerProvider(hasServerProvider);
 
-  if (providerConfig.provider === "auto" && !hasServerProvider) {
+  if (providerConfig.provider === "auto" && !verifiedServerKey) {
     const prompt = `Question (${question.subtopic}, ${question.difficulty}):\n${
       question.question
     }\n${

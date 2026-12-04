@@ -1,30 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AIProviderConfig, QuizQuestion } from "@/types/quiz";
 import { synthesizeTutorReplyLocal } from "@/lib/localSynthesisEngine";
-import { callProviderLLM, detectServerEnvProvider } from "@/lib/serverLlm";
+import { callProviderLLM, resolveEffectiveProvider } from "@/lib/serverLlm";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const question = body.question as QuizQuestion;
-    const userQuestion = String(body.userQuestion || "Explain why this answer is correct.");
+    const userQuestion = String(
+      body.userQuestion || "Explain why this answer is correct."
+    );
     const clientProvider = body.providerConfig as AIProviderConfig | undefined;
 
     if (!question) {
-      return NextResponse.json({ error: "Missing question context" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Missing question context" },
+        { status: 400 }
+      );
     }
 
-    let activeProvider: AIProviderConfig | null = null;
-    if (
-      clientProvider &&
-      clientProvider.provider !== "auto" &&
-      clientProvider.provider !== "local" &&
-      (clientProvider.apiKey || clientProvider.provider === "custom")
-    ) {
-      activeProvider = clientProvider;
-    } else if (clientProvider?.provider !== "local") {
-      activeProvider = detectServerEnvProvider();
-    }
+    const activeProvider = resolveEffectiveProvider(clientProvider);
 
     if (activeProvider) {
       try {
@@ -33,7 +31,11 @@ export async function POST(req: NextRequest) {
         }\n${
           question.codeSnippet ? `\nCode/Scenario:\n${question.codeSnippet}\n` : ""
         }${
-          question.options ? `\nOptions:\n${question.options.map((o, i) => `${i + 1}. ${o}`).join("\n")}` : ""
+          question.options
+            ? `\nOptions:\n${question.options
+                .map((o, i) => `${i + 1}. ${o}`)
+                .join("\n")}`
+            : ""
         }\nReference Explanation: ${question.explanation}\n\nLearner's Follow-up Question: ${userQuestion}`;
 
         const { text } = await callProviderLLM(activeProvider, [
@@ -45,7 +47,8 @@ export async function POST(req: NextRequest) {
           { role: "user", content: prompt },
         ]);
 
-        return NextResponse.json({ reply: text });
+        const cleanText = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+        return NextResponse.json({ reply: cleanText || text });
       } catch {
         // Fall through
       }
