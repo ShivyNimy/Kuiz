@@ -1,5 +1,7 @@
 # Kuiz — AI Quiz Studio & Unlimited Assessment Engine
 
+**Live Website:** [https://kuiz-dun.vercel.app](https://kuiz-dun.vercel.app)
+
 **Kuiz** is an AI-powered quiz creation and assessment web application capable of generating **any type of quiz** tailored to your topic, exam format, language, or study notes—with **as many questions as you need** (from quick 5-question checks to 500-question marathons or **Endless Stream Mode**).
 
 ## Key Features
